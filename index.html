@@ -21,7 +21,7 @@
     <div class="box">
       <div class="progressTop"><strong id="progressText">0 / 0 세트</strong><span class="small" id="progressPct">0%</span></div>
       <div class="bar"><div id="barFill"></div></div>
-      <div class="actions"><button class="btn primary" id="addBtn">+ 운동 추가</button><button class="btn" id="presetBtn">프리셋</button></div>
+      <div class="actions"><button class="btn primary" id="addBtn">+ 운동 추가</button><button class="btn" id="presetBtn">프리셋</button></div><div class="actions"><button class="btn" id="exportBtn">백업 내보내기</button><button class="btn" id="importBtn">백업 불러오기</button></div><input type="file" id="importFile" accept=".json,application/json" style="display:none">
     </div>
     <div id="todayList"></div>
     <div id="empty" class="box empty">운동을 추가해서 오늘 루틴을 만들어봐.</div>
@@ -345,9 +345,51 @@ function makeCaptureImage(date){
   q('#captureModal').classList.add('open');
 }
 
+
+function exportBackup(){
+  const data={version:1,exportedAt:new Date().toISOString(),library,today,history,presets};
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url;
+  a.download='workout-backup-'+iso()+'.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+function importBackupFile(file){
+  if(!file)return;
+  const reader=new FileReader();
+  reader.onload=()=>{
+    try{
+      const data=JSON.parse(reader.result);
+      if(!data||typeof data!=='object')throw new Error('invalid');
+      if(!confirm('현재 기록을 이 백업 파일 내용으로 바꿀까?'))return;
+      library=data.library&&typeof data.library==='object'?data.library:library;
+      today=Array.isArray(data.today)?data.today:[];
+      history=Array.isArray(data.history)?data.history:[];
+      presets=Array.isArray(data.presets)?data.presets:[];
+      today=today.map(normalizeExercise);
+      history=history.map(h=>({...h,exercises:(h.exercises||[]).map(normalizeExercise)}));
+      presets=presets.map(p=>({...p,exercises:(p.exercises||[]).map(normalizeExercise)}));
+      save();
+      renderToday();
+      renderCalendar();
+      alert('백업을 불러왔어. 기록이 복구됐어.');
+    }catch(err){
+      alert('백업 파일을 읽을 수 없어. 이 사이트에서 내보낸 JSON 파일인지 확인해줘.');
+    }finally{
+      q('#importFile').value='';
+    }
+  };
+  reader.readAsText(file);
+}
+
 function switchView(v){q('#todayView').classList.toggle('hidden',v!=='today');q('#calendarView').classList.toggle('hidden',v!=='calendar');qa('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.view===v));q('.bottom').classList.toggle('hidden',v!=='today');if(v==='calendar')renderCalendar()}
-document.addEventListener('click',e=>{const t=e.target;if(t.dataset.view)return switchView(t.dataset.view);if(t.id==='addBtn'||t.id==='quickAdd')return openPicker();if(t.id==='presetBtn')return openPresets();if(t.hasAttribute('data-close'))return q('#picker').classList.remove('open');if(t.hasAttribute('data-history-close'))return q('#historyModal').classList.remove('open');if(t.hasAttribute('data-capture-close'))return q('#captureModal').classList.remove('open');if(t.id==='captureBtn'&&currentHistoryDate)return makeCaptureImage(currentHistoryDate);if(t.hasAttribute('data-preset-close'))return q('#presetModal').classList.remove('open');if(t.id==='savePreset')return saveCurrentAsPreset();if(t.dataset.loadpreset!==undefined)return loadPreset(+t.dataset.loadpreset);if(t.dataset.delpreset!==undefined)return deletePreset(+t.dataset.delpreset);if(t.dataset.cat){activeCat=t.dataset.cat;return renderPicker()}if(t.id==='saveCustom'){const n=q('#customName').value.trim(),c=q('#customCat').value;if(!n)return alert('운동 이름을 입력해줘.');if(library[c].some(x=>x.name===n))return alert('이미 있는 운동이야.');library[c].push({name:n,custom:true});q('#customName').value='';activeCat=c;save();return renderPicker()}if(t.id==='addSelected'){selected.forEach(k=>{const [c,n]=k.split('|');if(!today.some(x=>x.name===n))today.push(makeEx(n,c))});q('#picker').classList.remove('open');return renderToday()}if(t.closest&&t.closest('[data-drag]'))return;const summary=t.closest&&t.closest('.exerciseSummary[data-toggle]');if(summary){today[+summary.dataset.toggle].open=!today[+summary.dataset.toggle].open;return renderToday()}if(t.dataset.remove!==undefined){today.splice(+t.dataset.remove,1);return renderToday()}if(t.dataset.addset!==undefined){const ex=today[+t.dataset.addset],last=ex.sets[ex.sets.length-1]||{weight:0,reps:10};ex.sets.push({weight:last.weight||0,reps:last.reps||10,done:false,fail:false});return renderToday()}if(t.dataset.delset){let [i,j]=t.dataset.delset.split(':').map(Number);if(today[i].sets.length>1)today[i].sets.splice(j,1);return renderToday()}if(t.dataset.check){let [i,j]=t.dataset.check.split(':').map(Number);today[i].sets[j].done=!today[i].sets[j].done;if(today[i].sets[j].done)startTimer(today[i]);else renderToday();return}if(t.dataset.fail){let [i,j]=t.dataset.fail.split(':').map(Number);today[i].sets[j].fail=!today[i].sets[j].fail;return renderToday()}if(t.dataset.rest!==undefined){const ex=today[+t.dataset.rest];const v=prompt('휴식시간(초)',ex.rest);if(v&&+v>0){ex.rest=+v;renderToday()}return}if(t.dataset.plus30!==undefined){timerEnd+=30000;return updateTimer()}if(t.dataset.skip!==undefined){timerExId=null;clearInterval(timerId);return renderToday()}if(t.id==='finishBtn')return finish();if(t.id==='prevMonth'){calDate=new Date(calDate.getFullYear(),calDate.getMonth()-1,1);return renderCalendar()}if(t.id==='nextMonth'){calDate=new Date(calDate.getFullYear(),calDate.getMonth()+1,1);return renderCalendar()}if(t.dataset.day)return showHistory(t.dataset.day)});
-document.addEventListener('change',e=>{const t=e.target;if(t.dataset.pick!==undefined){t.checked?selected.add(t.dataset.pick):selected.delete(t.dataset.pick)}if(t.dataset.sw){let [i,j]=t.dataset.sw.split(':').map(Number);today[i].sets[j].weight=Number(t.value)||0;save()}if(t.dataset.r){let [i,j]=t.dataset.r.split(':').map(Number);today[i].sets[j].reps=Math.max(0,Number(t.value)||0);save()}if(t.dataset.note!==undefined){today[+t.dataset.note].note=t.value;save()}});
+document.addEventListener('click',e=>{const t=e.target;if(t.dataset.view)return switchView(t.dataset.view);if(t.id==='addBtn'||t.id==='quickAdd')return openPicker();if(t.id==='exportBtn')return exportBackup();if(t.id==='importBtn')return q('#importFile').click();if(t.id==='presetBtn')return openPresets();if(t.hasAttribute('data-close'))return q('#picker').classList.remove('open');if(t.hasAttribute('data-history-close'))return q('#historyModal').classList.remove('open');if(t.hasAttribute('data-capture-close'))return q('#captureModal').classList.remove('open');if(t.id==='captureBtn'&&currentHistoryDate)return makeCaptureImage(currentHistoryDate);if(t.hasAttribute('data-preset-close'))return q('#presetModal').classList.remove('open');if(t.id==='savePreset')return saveCurrentAsPreset();if(t.dataset.loadpreset!==undefined)return loadPreset(+t.dataset.loadpreset);if(t.dataset.delpreset!==undefined)return deletePreset(+t.dataset.delpreset);if(t.dataset.cat){activeCat=t.dataset.cat;return renderPicker()}if(t.id==='saveCustom'){const n=q('#customName').value.trim(),c=q('#customCat').value;if(!n)return alert('운동 이름을 입력해줘.');if(library[c].some(x=>x.name===n))return alert('이미 있는 운동이야.');library[c].push({name:n,custom:true});q('#customName').value='';activeCat=c;save();return renderPicker()}if(t.id==='addSelected'){selected.forEach(k=>{const [c,n]=k.split('|');if(!today.some(x=>x.name===n))today.push(makeEx(n,c))});q('#picker').classList.remove('open');return renderToday()}if(t.closest&&t.closest('[data-drag]'))return;const summary=t.closest&&t.closest('.exerciseSummary[data-toggle]');if(summary){today[+summary.dataset.toggle].open=!today[+summary.dataset.toggle].open;return renderToday()}if(t.dataset.remove!==undefined){today.splice(+t.dataset.remove,1);return renderToday()}if(t.dataset.addset!==undefined){const ex=today[+t.dataset.addset],last=ex.sets[ex.sets.length-1]||{weight:0,reps:10};ex.sets.push({weight:last.weight||0,reps:last.reps||10,done:false,fail:false});return renderToday()}if(t.dataset.delset){let [i,j]=t.dataset.delset.split(':').map(Number);if(today[i].sets.length>1)today[i].sets.splice(j,1);return renderToday()}if(t.dataset.check){let [i,j]=t.dataset.check.split(':').map(Number);today[i].sets[j].done=!today[i].sets[j].done;if(today[i].sets[j].done)startTimer(today[i]);else renderToday();return}if(t.dataset.fail){let [i,j]=t.dataset.fail.split(':').map(Number);today[i].sets[j].fail=!today[i].sets[j].fail;return renderToday()}if(t.dataset.rest!==undefined){const ex=today[+t.dataset.rest];const v=prompt('휴식시간(초)',ex.rest);if(v&&+v>0){ex.rest=+v;renderToday()}return}if(t.dataset.plus30!==undefined){timerEnd+=30000;return updateTimer()}if(t.dataset.skip!==undefined){timerExId=null;clearInterval(timerId);return renderToday()}if(t.id==='finishBtn')return finish();if(t.id==='prevMonth'){calDate=new Date(calDate.getFullYear(),calDate.getMonth()-1,1);return renderCalendar()}if(t.id==='nextMonth'){calDate=new Date(calDate.getFullYear(),calDate.getMonth()+1,1);return renderCalendar()}if(t.dataset.day)return showHistory(t.dataset.day)});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='importFile')return importBackupFile(t.files&&t.files[0]);if(t.dataset.pick!==undefined){t.checked?selected.add(t.dataset.pick):selected.delete(t.dataset.pick)}if(t.dataset.sw){let [i,j]=t.dataset.sw.split(':').map(Number);today[i].sets[j].weight=Number(t.value)||0;save()}if(t.dataset.r){let [i,j]=t.dataset.r.split(':').map(Number);today[i].sets[j].reps=Math.max(0,Number(t.value)||0);save()}if(t.dataset.note!==undefined){today[+t.dataset.note].note=t.value;save()}});
 renderToday();renderCalendar();
 </script>
 </body>
