@@ -90,7 +90,11 @@ const q=s=>document.querySelector(s),qa=s=>[...document.querySelectorAll(s)];
 function iso(d=new Date()){const z=new Date(d.getTime()-d.getTimezoneOffset()*60000);return z.toISOString().slice(0,10)}
 function esc(s){return String(s).replace(/[&<>'"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[m]))}
 function save(){S.set('wt_library',library);S.set('wt_today',today);S.set('wt_history',history);S.set('wt_presets',presets)}
-function prev(name){for(let i=history.length-1;i>=0;i--){const x=history[i].exercises.find(e=>e.name===name);if(x)return x}return null}
+function prev(name){
+  const records=[...history].sort((a,b)=>String(b.endedAt||b.date||'').localeCompare(String(a.endedAt||a.date||'')));
+  for(const h of records){const x=(h.exercises||[]).find(e=>e.name===name);if(x)return x}
+  return null;
+}
 function uid(){return (crypto.randomUUID&&crypto.randomUUID())||String(Date.now()+Math.random())}
 function makeEx(name,cat){
   const p=prev(name);
@@ -255,6 +259,8 @@ function presetSnapshot(ex){
   };
 }
 function fromPreset(ex){
+  const latest=prev(ex.name);
+  const source=latest?.sets?.length?latest:ex;
   return {
     id:uid(),
     name:ex.name,
@@ -262,7 +268,7 @@ function fromPreset(ex){
     rest:ex.rest||90,
     note:ex.note||'',
     open:false,
-    sets:(ex.sets&&ex.sets.length?ex.sets:[{weight:0,reps:10},{weight:0,reps:10},{weight:0,reps:10}]).map(s=>({weight:s.weight||0,reps:s.reps||10,done:false,fail:false}))
+    sets:(source.sets&&source.sets.length?source.sets:[{weight:0,reps:10},{weight:0,reps:10},{weight:0,reps:10}]).map(s=>({weight:Number(s.weight??source.weight??0)||0,reps:Number(s.reps??10)||10,done:false,fail:false}))
   };
 }
 function renderPresets(){
